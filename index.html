@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pesadilla Petuniana</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #1a0a2e;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Courier New', monospace;
+      color: #fff;
+    }
+
+    h1 {
+      font-size: 2.5rem;
+      color: #ff6bde;
+      text-shadow: 0 0 20px #ff6bde, 0 0 40px #a020f0;
+      margin-bottom: 10px;
+      letter-spacing: 3px;
+    }
+
+    #subtitle {
+      color: #c084fc;
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+      letter-spacing: 2px;
+    }
+
+    #game-container {
+      position: relative;
+      border: 2px solid #a020f0;
+      border-radius: 8px;
+      box-shadow: 0 0 30px #a020f0, 0 0 60px #5b21b6;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      background: #0d0520;
+    }
+
+    #ui {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 800px;
+      padding: 10px 5px;
+    }
+
+    #score-display, #hi-score-display {
+      font-size: 1.1rem;
+      color: #c084fc;
+    }
+
+    #score-display span, #hi-score-display span {
+      color: #fff;
+      font-weight: bold;
+    }
+
+    #instructions {
+      margin-top: 15px;
+      color: #7c3aed;
+      font-size: 0.8rem;
+      text-align: center;
+      letter-spacing: 1px;
+    }
+
+    #instructions span {
+      color: #ff6bde;
+    }
+  </style>
+</head>
+<body>
+  <h1>PESADILLA PETUNIANA</h1>
+  <div id="subtitle">~ La pesadilla de la bulldog ingles ~</div>
+
+  <div id="ui">
+    <div id="score-display">PUNTOS: <span id="score">0</span></div>
+    <div id="hi-score-display">RECORD: <span id="hi-score">0</span></div>
+  </div>
+
+  <div id="game-container">
+    <canvas id="canvas" width="800" height="250"></canvas>
+  </div>
+
+  <div id="instructions">
+    <span>ESPACIO</span> o <span>CLICK</span> para saltar &nbsp;|&nbsp; doble salto permitido
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const GROUND = H - 50;
+
+    // ---- Estado del juego ----
+    let state = 'waiting'; // waiting | running | dead
+    let score = 0;
+    let hiScore = 0;
+    let frame = 0;
+    let speed = 5;
+    let spawnTimer = 0;
+    let spawnInterval = 90;
+
+    // ---- Estrellas del fondo ----
+    const stars = Array.from({ length: 60 }, () => ({
+      x: Math.random() * W,
+      y: Math.random() * (GROUND - 20),
+      r: Math.random() * 1.5 + 0.3,
+      twinkle: Math.random() * Math.PI * 2
+    }));
+
+    // ---- Petunia (bulldog) ----
+    const petunia = {
+      x: 100,
+      y: GROUND,
+      vy: 0,
+      jumps: 0,
+      maxJumps: 2,
+      w: 52,
+      h: 44,
+      animFrame: 0,
+      dead: false,
+
+      jump() {
+        if (this.jumps < this.maxJumps) {
+          this.vy = -14;
+          this.jumps++;
+        }
+      },
+
+      update() {
+        if (this.y < GROUND || this.vy < 0) {
+          this.vy += 0.7;
+          this.y += this.vy;
+        }
+        if (this.y >= GROUND) {
+          this.y = GROUND;
+          this.vy = 0;
+          this.jumps = 0;
+        }
+        if (state === 'running') this.animFrame = (this.animFrame + 0.25) % 4;
+      },
+
+      getHitbox() {
+        return { x: this.x + 8, y: this.y - this.h + 5, w: this.w - 16, h: this.h - 8 };
+      },
+
+      draw() {
+        const x = this.x;
+        const y = this.y - this.h;
+        const t = Math.floor(this.animFrame);
+        const legOffset = this.y >= GROUND ? [0, 4, 0, -4][t] : 0;
+
+        // Sombra
+        ctx.fillStyle = 'rgba(160,32,240,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(x + this.w / 2, GROUND + 8, 22, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cuerpo principal - bulldog robusto
+        ctx.fillStyle = '#c4a882';
+        // torso bajo y ancho
+        ctx.beginPath();
+        ctx.roundRect(x + 6, y + 14, 40, 24, 8);
+        ctx.fill();
+
+        // Cabeza grande y aplastada
+        ctx.fillStyle = '#c4a882';
+        ctx.beginPath();
+        ctx.roundRect(x + 22, y + 2, 30, 22, [10, 10, 6, 6]);
+        ctx.fill();
+
+        // Arrugas en la cara
+        ctx.strokeStyle = '#a08060';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 26, y + 6); ctx.lineTo(x + 24, y + 14);
+        ctx.moveTo(x + 30, y + 5); ctx.lineTo(x + 29, y + 13);
+        ctx.stroke();
+
+        // Hocico
+        ctx.fillStyle = '#d4b896';
+        ctx.beginPath();
+        ctx.roundRect(x + 38, y + 12, 16, 12, 5);
+        ctx.fill();
+
+        // Nariz
+        ctx.fillStyle = '#333';
+        ctx.beginPath();
+        ctx.ellipse(x + 50, y + 15, 5, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // fosas
+        ctx.fillStyle = '#222';
+        ctx.beginPath();
+        ctx.ellipse(x + 48, y + 15, 2, 1.5, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(x + 52, y + 15, 2, 1.5, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Ojo
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.ellipse(x + 32, y + 9, 4, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#222';
+        ctx.beginPath();
+        ctx.ellipse(x + 33, y + 9, 2.5, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.ellipse(x + 34, y + 8, 1, 1, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Oreja caída
+        ctx.fillStyle = '#b09070';
+        ctx.beginPath();
+        ctx.moveTo(x + 24, y + 4);
+        ctx.bezierCurveTo(x + 16, y + 2, x + 12, y + 14, x + 20, y + 16);
+        ctx.bezierCurveTo(x + 24, y + 16, x + 26, y + 10, x + 24, y + 4);
+        ctx.fill();
+
+        // Collar
+        ctx.fillStyle = '#ff2266';
+        ctx.beginPath();
+        ctx.roundRect(x + 28, y + 22, 18, 5, 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffcc00';
+        ctx.beginPath();
+        ctx.arc(x + 37, y + 28, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Patas delanteras
+        ctx.fillStyle = '#c4a882';
+        ctx.beginPath();
+        ctx.roundRect(x + 30, y + 34, 10, 14 + legOffset, 4);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(x + 18, y + 34, 10, 14 - legOffset, 4);
+        ctx.fill();
+
+        // Patas traseras
+        ctx.fillStyle = '#b89870';
+        ctx.beginPath();
+        ctx.roundRect(x + 8, y + 34, 10, 14 - legOffset, 4);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(x + 42, y + 34, 10, 14 + legOffset, 4);
+        ctx.fill();
+
+        // Patitas
+        ctx.fillStyle = '#a08060';
+        for (let px of [x+8, x+18, x+30, x+42]) {
+          ctx.beginPath();
+          ctx.ellipse(px + 5, y + 48, 7, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Rabito corto
+        ctx.strokeStyle = '#c4a882';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 22);
+        ctx.quadraticCurveTo(x, y + 14, x + 4, y + 10);
+        ctx.stroke();
+
+        // Si está muerta: X en los ojos
+        if (this.dead) {
+          ctx.strokeStyle = '#ff2266';
+          ctx.lineWidth = 2;
+          for (let [ex, ey] of [[x+30, y+8], [x+35, y+8]]) {
+            ctx.beginPath();
+            ctx.moveTo(ex - 4, ey - 4); ctx.lineTo(ex + 4, ey + 4);
+            ctx.moveTo(ex + 4, ey - 4); ctx.lineTo(ex - 4, ey + 4);
+            ctx.stroke();
+          }
+        }
+      }
+    };
+
+    // ---- Obstáculos ----
+    let obstacles = [];
+
+    const OBSTACLE_TYPES = [
+      {
+        // Hueso gigante
+        w: 30, h: 38,
+        draw(ctx, x, y) {
+          ctx.fillStyle = '#e8d5a3';
+          ctx.beginPath();
+          ctx.roundRect(x + 10, y + 10, 10, 18, 3);
+          ctx.fill();
+          for (let [bx, by] of [[x+5,y+5],[x+20,y+5],[x+5,y+24],[x+20,y+24]]) {
+            ctx.beginPath();
+            ctx.arc(bx + 5, by + 5, 8, 0, Math.PI*2);
+            ctx.fill();
+          }
+          ctx.strokeStyle = '#c4b080';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      },
+      {
+        // Gato maligno
+        w: 36, h: 42,
+        draw(ctx, x, y) {
+          // cuerpo
+          ctx.fillStyle = '#1a1a2e';
+          ctx.beginPath();
+          ctx.roundRect(x + 5, y + 18, 26, 24, 6);
+          ctx.fill();
+          // cabeza
+          ctx.beginPath();
+          ctx.arc(x + 18, y + 15, 14, 0, Math.PI * 2);
+          ctx.fill();
+          // orejas
+          ctx.beginPath();
+          ctx.moveTo(x + 6, y + 5); ctx.lineTo(x + 12, y + 18); ctx.lineTo(x, y + 16);
+          ctx.moveTo(x + 30, y + 5); ctx.lineTo(x + 24, y + 18); ctx.lineTo(x + 36, y + 16);
+          ctx.fill();
+          // ojos brillantes
+          ctx.fillStyle = '#00ff88';
+          ctx.beginPath();
+          ctx.ellipse(x + 12, y + 14, 4, 5, 0, 0, Math.PI*2);
+          ctx.ellipse(x + 24, y + 14, 4, 5, 0, 0, Math.PI*2);
+          ctx.fill();
+          ctx.fillStyle = '#006633';
+          ctx.beginPath();
+          ctx.ellipse(x + 12, y + 14, 1.5, 4, 0, 0, Math.PI*2);
+          ctx.ellipse(x + 24, y + 14, 1.5, 4, 0, 0, Math.PI*2);
+          ctx.fill();
+          // bigotes
+          ctx.strokeStyle = '#666';
+          ctx.lineWidth = 1;
+          for (let [wx, wy, dx] of [[x+6,y+18,-1],[x+6,y+20,-1],[x+30,y+18,1],[x+30,y+20,1]]) {
+            ctx.beginPath();
+            ctx.moveTo(wx, wy);
+            ctx.lineTo(wx + dx * 16, wy + 1);
+            ctx.stroke();
+          }
+          // cola
+          ctx.strokeStyle = '#1a1a2e';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x + 5, y + 38);
+          ctx.bezierCurveTo(x - 10, y + 30, x - 15, y + 15, x - 5, y + 10);
+          ctx.stroke();
+        }
+      },
+      {
+        // Bañera (pesadilla)
+        w: 48, h: 36,
+        draw(ctx, x, y) {
+          ctx.fillStyle = '#4488cc';
+          ctx.beginPath();
+          ctx.roundRect(x, y + 8, 48, 28, [0, 0, 8, 8]);
+          ctx.fill();
+          ctx.fillStyle = '#66aaee';
+          ctx.beginPath();
+          ctx.roundRect(x + 3, y + 11, 42, 10, 4);
+          ctx.fill();
+          // patas
+          ctx.fillStyle = '#888';
+          for (let px of [x+8, x+36]) {
+            ctx.fillRect(px, y + 33, 6, 8);
+          }
+          // jabón
+          ctx.fillStyle = '#fff';
+          ctx.beginPath();
+          ctx.ellipse(x + 24, y + 12, 8, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // texto
+          ctx.fillStyle = '#2255aa';
+          ctx.font = 'bold 8px monospace';
+          ctx.fillText('BAÑO', x + 15, y + 16);
+        }
+      }
+    ];
+
+    function spawnObstacle() {
+      const type = OBSTACLE_TYPES[Math.floor(Math.random() * OBSTACLE_TYPES.length)];
+      obstacles.push({
+        x: W + 20,
+        y: GROUND - type.h,
+        w: type.w,
+        h: type.h,
+        draw: type.draw
+      });
+    }
+
+    // ---- Nubes / fondo ----
+    const clouds = Array.from({ length: 5 }, (_, i) => ({
+      x: i * 200 + 50,
+      y: 20 + Math.random() * 60,
+      w: 60 + Math.random() * 60,
+      alpha: 0.15 + Math.random() * 0.15
+    }));
+
+    function drawBackground() {
+      // Cielo degradado
+      const grad = ctx.createLinearGradient(0, 0, 0, GROUND);
+      grad.addColorStop(0, '#0d0520');
+      grad.addColorStop(1, '#1a0a3e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Estrellas
+      const t = Date.now() / 1000;
+      stars.forEach(s => {
+        const alpha = 0.4 + 0.4 * Math.sin(t * 2 + s.twinkle);
+        ctx.fillStyle = `rgba(200,180,255,${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Nubes fantasmales
+      clouds.forEach(c => {
+        ctx.fillStyle = `rgba(160,120,255,${c.alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, c.w / 2, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        c.x -= speed * 0.3;
+        if (c.x + c.w < 0) c.x = W + c.w;
+      });
+
+      // Luna
+      ctx.fillStyle = '#ffe080';
+      ctx.shadowColor = '#ffe080';
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(700, 40, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#1a0a3e';
+      ctx.beginPath();
+      ctx.arc(710, 35, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Suelo
+      ctx.fillStyle = '#2d1b69';
+      ctx.fillRect(0, GROUND, W, H - GROUND);
+      ctx.fillStyle = '#4c2fa0';
+      ctx.fillRect(0, GROUND, W, 3);
+
+      // Rayas en el suelo (carretera)
+      ctx.strokeStyle = 'rgba(120,80,200,0.4)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([30, 20]);
+      ctx.lineDashOffset = -(frame * speed) % 50;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND + 15);
+      ctx.lineTo(W, GROUND + 15);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function drawOverlay() {
+      if (state === 'waiting') {
+        ctx.fillStyle = 'rgba(13,5,32,0.7)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#ff6bde';
+        ctx.font = 'bold 28px Courier New';
+        ctx.textAlign = 'center';
+        ctx.shadowColor = '#ff6bde';
+        ctx.shadowBlur = 15;
+        ctx.fillText('PESADILLA PETUNIANA', W / 2, H / 2 - 30);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#c084fc';
+        ctx.font = '16px Courier New';
+        ctx.fillText('Petunia teme los huesos, los gatos y los banos...', W / 2, H / 2 + 5);
+        ctx.fillStyle = '#fff';
+        ctx.font = '14px Courier New';
+        const blink = Math.floor(Date.now() / 500) % 2;
+        if (blink) ctx.fillText('[ ESPACIO o CLICK para comenzar ]', W / 2, H / 2 + 40);
+        ctx.textAlign = 'left';
+      }
+
+      if (state === 'dead') {
+        ctx.fillStyle = 'rgba(13,5,32,0.75)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#ff2266';
+        ctx.font = 'bold 26px Courier New';
+        ctx.textAlign = 'center';
+        ctx.shadowColor = '#ff2266';
+        ctx.shadowBlur = 15;
+        ctx.fillText('¡PESADILLA TOTAL!', W / 2, H / 2 - 35);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#c084fc';
+        ctx.font = '15px Courier New';
+        ctx.fillText(`Puntuacion: ${score}   |   Record: ${hiScore}`, W / 2, H / 2);
+        ctx.fillStyle = '#fff';
+        ctx.font = '13px Courier New';
+        const blink = Math.floor(Date.now() / 500) % 2;
+        if (blink) ctx.fillText('[ ESPACIO o CLICK para intentar de nuevo ]', W / 2, H / 2 + 35);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    function checkCollision(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function reset() {
+      score = 0;
+      frame = 0;
+      speed = 5;
+      spawnTimer = 0;
+      spawnInterval = 90;
+      obstacles = [];
+      petunia.y = GROUND;
+      petunia.vy = 0;
+      petunia.jumps = 0;
+      petunia.animFrame = 0;
+      petunia.dead = false;
+      state = 'running';
+    }
+
+    function updateScore() {
+      if (state !== 'running') return;
+      score++;
+      if (score > hiScore) hiScore = score;
+      document.getElementById('score').textContent = score;
+      document.getElementById('hi-score').textContent = hiScore;
+
+      // Dificultad progresiva
+      speed = 5 + Math.floor(score / 200) * 0.8;
+      spawnInterval = Math.max(45, 90 - Math.floor(score / 150) * 5);
+    }
+
+    // ---- Bucle principal ----
+    function loop() {
+      ctx.clearRect(0, 0, W, H);
+      drawBackground();
+
+      if (state === 'running') {
+        frame++;
+        updateScore();
+
+        // Spawn obstáculos
+        spawnTimer++;
+        if (spawnTimer >= spawnInterval) {
+          spawnObstacle();
+          spawnTimer = 0;
+        }
+
+        // Mover y dibujar obstáculos
+        obstacles = obstacles.filter(o => o.x + o.w > -10);
+        obstacles.forEach(o => {
+          o.x -= speed;
+          o.draw(ctx, o.x, o.y);
+
+          // Colisión
+          const hb = petunia.getHitbox();
+          if (checkCollision(hb, { x: o.x + 4, y: o.y + 4, w: o.w - 8, h: o.h - 4 })) {
+            state = 'dead';
+            petunia.dead = true;
+          }
+        });
+
+        petunia.update();
+      } else if (state === 'waiting') {
+        // Animación idle en pantalla de inicio
+        petunia.animFrame = (petunia.animFrame + 0.15) % 4;
+      }
+
+      petunia.draw();
+      drawOverlay();
+
+      requestAnimationFrame(loop);
+    }
+
+    // ---- Controles ----
+    function handleInput() {
+      if (state === 'waiting') {
+        reset();
+      } else if (state === 'running') {
+        petunia.jump();
+      } else if (state === 'dead') {
+        reset();
+      }
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        handleInput();
+      }
+    });
+
+    canvas.addEventListener('click', handleInput);
+    canvas.addEventListener('touchstart', e => { e.preventDefault(); handleInput(); }, { passive: false });
+
+    loop();
+  </script>
+</body>
+</html>
